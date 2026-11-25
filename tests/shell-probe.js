@@ -546,8 +546,8 @@ export default class NotesAcceptance extends Extension {
             'Sort tasks executes immediately');
         notes._openMenu(todo);
         this._check(namedButton(notes._menu.box, 'Duplicate').reactive === false &&
-            namedButton(notes._menu.box, 'Delete').reactive === false,
-        'TODO keeps destructive note actions disabled');
+            namedButton(notes._menu.box, 'Delete').reactive === true,
+        'TODO keeps duplication disabled but allows permanent deletion');
         notes._closeMenu();
 
         instance._menu._refresh();
@@ -592,6 +592,18 @@ export default class NotesAcceptance extends Extension {
             !disk(`${home}/notes/web/safe.html`).query_exists(null) &&
             !disk(`${home}/notes/web/.safe.html.sticky-note.json`).query_exists(null),
         'delete-all removes each supported source and only its owned sidecar');
+        // Panel menu flow: with the raw file gone, "TODO note" must recreate it
+        // and mount the note again (the bug where the file appeared alone).
+        disk(`${home}/todo.txt`).delete(null);
+        await until(() => ![...notes._views.values()].some(view => view.note.kind === 'todo'),
+            'TODO view did not disappear after the file was removed', 5000);
+        notes.openOrCreateTodo();
+        await until(() => [...notes._views.values()].some(view => view.note.kind === 'todo'),
+            'TODO note did not appear after the panel menu action', 5000);
+        this._check(disk(`${home}/todo.txt`).query_exists(null),
+            'TODO menu action recreates the configured raw file');
+        this._check([...notes._views.values()].some(view => view.note.kind === 'todo' &&
+            view.frame.visible), 'TODO menu action mounts a visible note');
         // Do not disable the main extension here; doing so causes the probe
         // extension to be re-enabled by the shell, losing accumulated checks.
         // The harness terminates the shell after result.json is written.

@@ -836,7 +836,7 @@ export class NotesController {
             spiral = new St.DrawingArea();
             spiral.add_style_class_name('sticky-note-spiral');
             spiral.set_size(SPIRAL_W, 0);
-            spiral.connect('paint', actor => this._paintSpiral(actor));
+            spiral.connect('repaint', actor => this._paintSpiral(actor));
         }
         const grip = new St.Widget({
             layout_manager: new Clutter.FixedLayout(),
@@ -1346,8 +1346,12 @@ export class NotesController {
         // the text/preview insets right by its own width.
         const spiral = view.spiral;
         const leftPad = spiral ? SPIRAL_W + 4 : 0;
-        if (spiral)
+        if (spiral) {
             spiral.set_size(SPIRAL_W, Math.max(0, note.h - HEADER_H));
+            // St queues its own repaint on resize, but request one explicitly so
+            // the rings always redraw after a layout change.
+            spiral.queue_repaint();
+        }
         text.width = Math.max(48, note.w - 26 - leftPad);
         text.margin_left = 12 + leftPad;
         view.preview.width = isImageNoteFormat(note.format)
@@ -1500,26 +1504,31 @@ export class NotesController {
     // Draw the notebook spiral rings on the left edge of the TODO note.
     // Cairo keeps the rings legible at any zoom and needs no GTK widgets.
     _paintSpiral(actor) {
-        const [w, h] = actor.get_size();
+        // Cairo paints in surface pixels; the strip is SPIRAL_W logical
+        // pixels, so scale the ring geometry on HiDPI monitors.
+        const [w, h] = actor.get_surface_size();
+        if (!w || !h)
+            return;
+        const scale = w / SPIRAL_W;
         const cr = actor.get_context();
-        cr.set_source_rgba(0, 0, 0, 0);
-        cr.set_operator(Cairo.Operator.CLEAR);
+        cr.setSourceRGBA(0, 0, 0, 0);
+        cr.setOperator(Cairo.Operator.CLEAR);
         cr.paint();
-        cr.set_operator(Cairo.Operator.OVER);
-        cr.set_source_rgba(0.18, 0.16, 0.18, 0.9);
-        const margin = 4;
+        cr.setOperator(Cairo.Operator.OVER);
+        cr.setSourceRGBA(0.18, 0.16, 0.18, 0.9);
+        const margin = 4 * scale;
         const cx = w / 2;
         const top = margin;
         const bottom = Math.max(top, h - margin);
-        const radius = Math.min(6, Math.max(3, (w - 2) / 2));
-        const step = Math.max(8, radius * 2 + 4);
+        const radius = Math.min(6 * scale, Math.max(3 * scale, (w - 2 * scale) / 2));
+        const step = Math.max(8 * scale, radius * 2 + 4 * scale);
         let y = top + radius;
         while (y <= bottom - radius) {
             cr.arc(cx, y, radius, 0, 2 * Math.PI);
             cr.fill();
             y += step;
         }
-        cr.dispose();
+        cr.$dispose();
     }
 
     _updateExpiryBadge(view) {
